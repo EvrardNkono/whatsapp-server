@@ -5,9 +5,9 @@ const path = require('path');
 const pino = require('pino');
 const QRCode = require('qrcode');
 
-const [url, key] = process.argv.slice(2);
+const [url, key, phone] = process.argv.slice(2); // phone (optionnel) : liaison par code, ex. 237612345678
 if (!url || !key) {
-  console.log('Usage : node link-local.js URL_RENDER WA_SETUP_KEY');
+  console.log('Usage : node link-local.js URL_RENDER WA_SETUP_KEY [NUMERO_INTERNATIONAL]');
   process.exit(1);
 }
 
@@ -34,9 +34,17 @@ async function main() {
         markOnlineOnConnect: false,
       });
       let done = false;
+      let asked = false;
       sock.ev.on('creds.update', saveCreds);
       sock.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
-        if (qr) {
+        if (qr && phone && !state.creds.registered) {
+          if (!asked) {
+            asked = true;
+            const code = await sock.requestPairingCode(phone.replace(/\D/g, ''));
+            console.log('\nCode de liaison (8 caractères) :', code.replace(/(.{4})(?=.)/, '$1-'));
+            console.log('WhatsApp > Appareils connectés > Connecter un appareil > Connecter avec le numéro de téléphone\n');
+          }
+        } else if (qr) {
           console.log('\nScanne ce QR (WhatsApp > Appareils connectés > Connecter un appareil) :\n');
           console.log(await QRCode.toString(qr, { type: 'terminal', small: true }));
         }

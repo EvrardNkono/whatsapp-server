@@ -4,6 +4,8 @@ const cors = require('cors');
 const mongoose = require('mongoose');
 const QRCode = require('qrcode');
 const { connect, connection } = require('./sender');
+
+process.on('unhandledRejection', (e) => console.error('unhandledRejection :', e));
 const { clearAuth, importAuth } = require('./mongoAuthState');
 const { login, requireAuth } = require('./auth');
 
@@ -81,8 +83,23 @@ app.get('/qr', async (req, res) => {
   if (connection.connected) {
     return res.send('<h2 style="font-family:sans-serif">WhatsApp connecté ✅</h2>');
   }
-  if (!connection.qr) {
+  if (!connection.qr && !(process.env.WA_PAIRING_NUMBER && req.query.mode !== 'qr')) {
     return res.send('<meta http-equiv="refresh" content="3"><p style="font-family:sans-serif">QR en préparation…</p>');
+  }
+  const pairing = process.env.WA_PAIRING_NUMBER && req.query.mode !== 'qr';
+  if (pairing) {
+    const c = connection.pairingCode;
+    const code = c ? c.replace(/(.{4})(?=.)/g, '$1-') : null;
+    return res.send(`<meta http-equiv="refresh" content="5">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<body style="font-family:sans-serif;text-align:center;max-width:480px;margin:2em auto;padding:0 1em">
+<h2>Liaison par numéro</h2>
+${code
+  ? `<p style="font-size:2.4em;letter-spacing:.1em;font-weight:bold">${code}</p>
+<p>Sur le téléphone : WhatsApp &gt; Appareils connectés &gt; Connecter un appareil &gt; <b>Connecter avec le numéro de téléphone</b>, puis saisis ce code.</p>
+<p><small>Le code change toutes les 2 minutes. <a href="?key=${encodeURIComponent(key)}&mode=qr">Utiliser le QR code à la place</a></small></p>`
+  : '<p>Génération du code…</p>'}
+</body>`);
   }
   const img = await QRCode.toDataURL(connection.qr, { width: 360, margin: 2 });
   res.send(`<meta http-equiv="refresh" content="15">
