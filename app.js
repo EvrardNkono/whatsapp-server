@@ -94,6 +94,7 @@ app.get('/qr', async (req, res) => {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <body style="font-family:sans-serif;text-align:center;max-width:480px;margin:2em auto;padding:0 1em">
 <h2>Liaison par numéro</h2>
+<p><small>Numéro utilisé : ${connection.number} (doit être celui du téléphone qui saisit le code)</small></p>
 ${code
   ? `<p style="font-size:2.4em;letter-spacing:.1em;font-weight:bold">${code}</p>
 <p>Sur le téléphone : WhatsApp &gt; Appareils connectés &gt; Connecter un appareil &gt; <b>Connecter avec le numéro de téléphone</b>, puis saisis ce code.</p>

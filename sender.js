@@ -1,22 +1,25 @@
 const pino = require('pino');
 const { useMongoAuthState, clearAuth } = require('./mongoAuthState');
 
-const connection = { connected: false, qr: null, pairingCode: null, pairingAt: 0 };
+const connection = { connected: false, qr: null, pairingCode: null, pairingAt: 0, number: '' };
 let currentSock = null;
 let pairingBusy = false;
 
-const pairingNumber = () => String(process.env.WA_PAIRING_NUMBER || '').replace(/\D/g, '');
+// Chiffres uniquement, sans + ni 00 ni 0 initial : ex. Cameroun 237 + 9 chiffres = 237698011521
+const pairingNumber = () => String(process.env.WA_PAIRING_NUMBER || '').replace(/\D/g, '').replace(/^00/, '');
+const mask = (n) => (n.length > 6 ? n.slice(0, 3) + '*'.repeat(n.length - 7) + n.slice(-4) : n);
 
 // Demande un code de liaison à 8 caractères (alternative au QR code)
 async function requestPairing() {
   const num = pairingNumber();
   if (!num || !currentSock || connection.connected || pairingBusy) return;
-  if (currentSock.authState.creds.registered) return;
+  if (currentSock.authState.creds.account) return; // déjà lié
   pairingBusy = true;
   try {
+    connection.number = mask(num) + ' (' + num.length + ' chiffres)';
     connection.pairingCode = await currentSock.requestPairingCode(num);
     connection.pairingAt = Date.now();
-    console.log('Code de liaison généré, ouvre /qr pour le voir');
+    console.log('Code de liaison généré pour', connection.number, '- ouvre /qr pour le voir');
   } catch (e) {
     console.error('Erreur code de liaison :', e.message);
   } finally {
@@ -54,10 +57,9 @@ async function connect() {
 
       if (qr) {
         connection.qr = qr;
-        // Mode "code par numéro" : code généré au 1er QR, renouvelé s'il a plus de 2 min
-        if (pairingNumber() && (!connection.pairingCode || Date.now() - connection.pairingAt > 120000)) {
-          requestPairing();
-        }
+        // Mode "code par numéro" : un seul code par socket. On ne le renouvelle PAS pendant la saisie
+        // (un nouveau code invalide l'ancien) ; quand la socket expire, la suivante en génère un autre.
+        if (pairingNumber() && !connection.pairingCode) requestPairing();
         console.log('Liaison prête : ouvre la page /qr de ton service');
       }
 

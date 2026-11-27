@@ -46,7 +46,10 @@ async function useMongoAuthState() {
         },
       },
     },
-    saveCreds: () => write('creds', creds),
+    // On n'enregistre les creds qu'une fois l'appareil réellement lié (creds.account existe).
+    // Avant, requestPairingCode() y écrit un faux "me" : au redémarrage suivant, Baileys tentait
+    // alors une CONNEXION (login) au lieu d'une LIAISON, et le code affiché devenait invalide.
+    saveCreds: () => (creds.account ? write('creds', creds) : Promise.resolve()),
   };
 }
 
