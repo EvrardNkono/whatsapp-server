@@ -3,11 +3,11 @@ const express = require('express');
 const cors = require('cors');
 const mongoose = require('mongoose');
 const QRCode = require('qrcode');
-const { connect, connection } = require('./sender');
+const { connect, releaseLock, connection } = require('./sender');
 
 process.on('unhandledRejection', (e) => console.error('unhandledRejection :', e));
 const { clearAuth, importAuth } = require('./mongoAuthState');
-const { login, requireAuth } = require('./auth');
+const { login, requireAuth, setupAllowed } = require('./auth');
 
 for (const v of ['MONGODB_URI', 'WA_PASSWORD', 'WA_JWT_SECRET']) {
   if (!process.env[v]) throw new Error(`Variable manquante : ${v}`);
@@ -15,6 +15,15 @@ for (const v of ['MONGODB_URI', 'WA_PASSWORD', 'WA_JWT_SECRET']) {
 
 const app = express();
 app.set('trust proxy', 1); // Render est derrière un proxy
+app.disable('x-powered-by');
+app.use((req, res, next) => {
+  res.set({
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'no-referrer', // la clé de liaison ne doit jamais fuiter dans un en-tête Referer
+  });
+  next();
+});
 
 const origins = (process.env.ALLOWED_ORIGINS ||
   'https://restaurantsignature.fr,https://www.restaurantsignature.fr,http://localhost:5173,http://localhost:5174,http://localhost:3000'
@@ -25,7 +34,7 @@ app.use(cors({ origin: origins }));
 // Import d'une session créée en local : actif seulement tant que WA_SETUP_KEY existe
 app.post('/import-session', express.json({ limit: '10mb' }), async (req, res) => {
   const key = process.env.WA_SETUP_KEY;
-  if (!key || req.query.key !== key) return res.status(404).send('Not found');
+  if (!setupAllowed(req)) return res.status(404).send('Not found');
   const files = req.body && req.body.files;
   if (!files || !files['creds.json']) return res.status(400).json({ error: 'creds.json manquant' });
   try {
@@ -41,7 +50,7 @@ app.post('/import-session', express.json({ limit: '10mb' }), async (req, res) =>
 // Page d'import (à ouvrir dans le navigateur avec VPN) : active seulement tant que WA_SETUP_KEY existe
 app.get('/import', (req, res) => {
   const key = process.env.WA_SETUP_KEY;
-  if (!key || req.query.key !== key) return res.status(404).send('Not found');
+  if (!setupAllowed(req)) return res.status(404).send('Not found');
   res.set('Cache-Control', 'no-store');
   res.send(`<meta name="viewport" content="width=device-width,initial-scale=1">
 <body style="font-family:sans-serif;max-width:480px;margin:2em auto;padding:0 1em">
@@ -71,14 +80,14 @@ document.getElementById('go').onclick = async () => {
 </script></body>`);
 });
 
-app.use(express.json());
+app.use(express.json({ limit: '200kb' }));
 
-app.get('/health', (req, res) => res.json({ ok: true, whatsapp: connection.connected }));
+app.get('/health', (req, res) => res.json({ ok: true })); // volontairement minimal (public)
 
 // Page de liaison : active seulement tant que WA_SETUP_KEY existe
 app.get('/qr', async (req, res) => {
   const key = process.env.WA_SETUP_KEY;
-  if (!key || req.query.key !== key) return res.status(404).send('Not found');
+  if (!setupAllowed(req)) return res.status(404).send('Not found');
   res.set('Cache-Control', 'no-store');
   if (connection.connected) {
     return res.send('<h2 style="font-family:sans-serif">WhatsApp connecté ✅</h2>');
@@ -113,6 +122,17 @@ ${code
 
 app.post('/api/whatsapp/login', login);
 app.use('/api/whatsapp', requireAuth, require('./routes'));
+
+// Erreur inattendue : réponse propre, sans détails internes
+app.use((err, req, res, next) => {
+  console.error('Erreur :', err.message);
+  res.status(err.status || 500).json({ error: err.status && err.status < 500 ? err.message : 'Erreur serveur' });
+});
+
+// À l'arrêt (déploiement), on libère le verrou tout de suite pour que la nouvelle version prenne le relais
+for (const sig of ['SIGTERM', 'SIGINT']) {
+  process.on(sig, async () => { await releaseLock(); process.exit(0); });
+}
 
 const PORT = process.env.PORT || 4000;
 

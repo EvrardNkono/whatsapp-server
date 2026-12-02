@@ -89,13 +89,15 @@ async function main() {
   const body = JSON.stringify({ files });
   console.log(`Envoi de ${Object.keys(files).length} fichiers (${(body.length / 1048576).toFixed(1)} Mo) vers Render…`);
 
-  const r = await fetch(`${url.replace(/\/$/, '')}/import-session?key=${encodeURIComponent(key)}`, {
+  const r = await fetch(`${url.replace(/\/$/, '')}/import-session`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'x-setup-key': key }, // en-tête : la clé n'apparaît pas dans les logs d'URL
     body,
     signal: AbortSignal.timeout(180000),
   });
   console.log('Réponse de Render :', r.status, await r.text());
+  console.log('\nIMPORTANT : ne relance PLUS ce script ni aucun autre programme utilisant le dossier auth_local tant que le serveur');
+  console.log('est en ligne : deux programmes avec la même liaison se déconnectent mutuellement. Supprime auth_local de ton PC.');
   process.exit(0);
 }
 

@@ -1,3 +1,10 @@
 node_modules
 .env
+.env.*
+*.env
+*_.env
 auth_local
+auth_local*
+auth_local_backup
+*adminsdk*.json
+firebase-key.json
