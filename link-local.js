@@ -27,6 +27,8 @@ async function main() {
     ({ version } = await fetchLatestBaileysVersion());
   } catch {}
 
+  let expired = 0; // nombre de codes expirés (408) déjà régénérés
+
   const link = () =>
     new Promise(async (resolve, reject) => {
       const { state, saveCreds } = await useMultiFileAuthState(DIR);
@@ -76,6 +78,10 @@ async function main() {
           if (code === DisconnectReason.restartRequired) {
             console.log('Redémarrage demandé par WhatsApp (normal)…');
             resolve(link());
+          } else if (code === 408 && phone && expired < 4) {
+            expired++;
+            console.log(`Code expiré (essai ${expired}/4) : génération d'un nouveau code…`);
+            resolve(link());
           } else {
             reject(new Error('Liaison échouée, code ' + code));
           }
@@ -113,15 +119,13 @@ async function main() {
   const body = JSON.stringify({ files });
   console.log(`Envoi de ${count} fichiers (${(body.length / 1048576).toFixed(1)} Mo) vers Render…`);
 
-  const r = await fetch(`${url.replace(/\/$/, '')}/import-session`, {
+  const r = await fetch(`${url.replace(/\/$/, '')}/import-session?key=${encodeURIComponent(key)}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-setup-key': key }, // en-tête : la clé n'apparaît pas dans les logs d'URL
+    headers: { 'Content-Type': 'application/json' },
     body,
     signal: AbortSignal.timeout(180000),
   });
   console.log('Réponse de Render :', r.status, await r.text());
-  console.log('\nIMPORTANT : ne relance PLUS ce script ni aucun autre programme utilisant le dossier auth_local tant que le serveur');
-  console.log('est en ligne : deux programmes avec la même liaison se déconnectent mutuellement. Supprime auth_local de ton PC.');
   process.exit(0);
 }
 
